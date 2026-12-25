@@ -1,10 +1,21 @@
-// Lightweight Web Audio API engine for voice blips, anime stingers, and adaptive synth BGM.
+// Audio engine for Anthropic's Bizarre Adventure.
+// Plays real Flow Music (Lyria 3.5) looping BGM tracks with smooth crossfades,
+// plus crisp Web Audio API voice blips and dramatic anime SFX stingers.
 
 window.VN_AUDIO = (function () {
   let ctx = null;
   let muted = false;
-  let bgmTimer = null;
   let currentTrack = null;
+  let currentAudio = null;
+  const BGM_VOLUME = 0.42;
+
+  const BGM_FILES = {
+    chill: 'assets/audio/bgm_chill.m4a',
+    alert: 'assets/audio/bgm_alert.m4a',
+    courtroom: 'assets/audio/bgm_courtroom.m4a',
+    climax: 'assets/audio/bgm_climax.m4a',
+    triumph: 'assets/audio/bgm_triumph.m4a'
+  };
 
   function ensureContext() {
     if (!ctx) {
@@ -41,7 +52,7 @@ window.VN_AUDIO = (function () {
   function playBlip(pitch = 400) {
     if (muted) return;
     const jitter = (Math.random() - 0.5) * 35;
-    playTone(pitch + jitter, 0.045, 'triangle', 0.032);
+    playTone(pitch + jitter, 0.045, 'triangle', 0.03);
   }
 
   function playSfx(name) {
@@ -75,64 +86,85 @@ window.VN_AUDIO = (function () {
     }
   }
 
-  const TRACKS = {
-    chill: {
-      tempo: 420,
-      notes: [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0],
-      type: 'sine',
-      vol: 0.024
-    },
-    alert: {
-      tempo: 210,
-      notes: [146.83, 146.83, 174.61, 164.81, 146.83, 130.81, 146.83, 220.0],
-      type: 'sawtooth',
-      vol: 0.022
-    },
-    courtroom: {
-      tempo: 250,
-      notes: [220.0, 261.63, 293.66, 329.63, 293.66, 261.63, 246.94, 196.0],
-      type: 'triangle',
-      vol: 0.028
-    },
-    climax: {
-      tempo: 180,
-      notes: [293.66, 349.23, 440.0, 523.25, 440.0, 392.0, 440.0, 587.33],
-      type: 'triangle',
-      vol: 0.03
-    },
-    triumph: {
-      tempo: 300,
-      notes: [261.63, 329.63, 392.0, 523.25, 659.25, 523.25, 392.0, 523.25],
-      type: 'sine',
-      vol: 0.028
-    }
-  };
+  function fadeVolume(audioEl, fromVol, toVol, durationMs, onDone) {
+    const steps = 16;
+    const stepMs = durationMs / steps;
+    let i = 0;
+    audioEl.volume = Math.max(0, Math.min(1, fromVol));
+    const timer = setInterval(() => {
+      i += 1;
+      const t = i / steps;
+      const next = fromVol + (toVol - fromVol) * t;
+      audioEl.volume = Math.max(0, Math.min(1, next));
+      if (i >= steps) {
+        clearInterval(timer);
+        if (onDone) onDone();
+      }
+    }, stepMs);
+    return timer;
+  }
 
   function playBgm(trackName) {
     if (trackName === currentTrack) return;
-    stopBgm();
-    if (!trackName || !TRACKS[trackName]) return;
-    currentTrack = trackName;
-    const t = TRACKS[trackName];
-    let step = 0;
-    bgmTimer = setInterval(() => {
-      if (muted) return;
-      const freq = t.notes[step % t.notes.length];
-      playTone(freq, (t.tempo / 1000) * 0.85, t.type, t.vol);
-      step++;
-    }, t.tempo);
+    const oldAudio = currentAudio;
+    if (oldAudio) {
+      const startVol = oldAudio.volume;
+      fadeVolume(oldAudio, startVol, 0, 420, () => {
+        oldAudio.pause();
+        oldAudio.currentTime = 0;
+      });
+      currentAudio = null;
+    }
+    currentTrack = trackName || null;
+    if (!trackName || !BGM_FILES[trackName]) return;
+
+    const audio = new Audio(BGM_FILES[trackName]);
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.muted = muted;
+    audio.volume = 0;
+    currentAudio = audio;
+
+    audio.play().then(() => {
+      if (currentAudio === audio) {
+        fadeVolume(audio, 0, BGM_VOLUME, 550);
+      }
+    }).catch(() => {
+      // Browser autoplay policy may defer until first user click; resume on next click.
+      const unlock = () => {
+        if (currentAudio === audio && audio.paused) {
+          audio.play().then(() => {
+            if (currentAudio === audio) fadeVolume(audio, 0, BGM_VOLUME, 400);
+          }).catch(() => {});
+        }
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      };
+      window.addEventListener('pointerdown', unlock, { once: true });
+      window.addEventListener('keydown', unlock, { once: true });
+    });
   }
 
   function stopBgm() {
-    if (bgmTimer) {
-      clearInterval(bgmTimer);
-      bgmTimer = null;
+    if (currentAudio) {
+      const a = currentAudio;
+      currentAudio = null;
+      fadeVolume(a, a.volume, 0, 320, () => {
+        a.pause();
+        a.currentTime = 0;
+      });
     }
     currentTrack = null;
   }
 
   function toggleMute() {
     muted = !muted;
+    if (currentAudio) {
+      currentAudio.muted = muted;
+      if (!muted && currentAudio.paused) {
+        currentAudio.play().catch(() => {});
+      }
+    }
     return muted;
   }
 
