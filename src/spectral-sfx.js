@@ -110,10 +110,24 @@ window.VN_SPECTRAL_SFX = (function () {
     return arr;
   }
 
+  // Smooth high-frequency warmth roll-off directly in the spectrum (no harsh ear-fatigue fizz)
+  function applySpectralWarmth(mag, sr, cutoffHz) {
+    const half = mag.length >> 1;
+    const binHz = sr / mag.length;
+    for (let k = 1; k < half; k++) {
+      const f = k * binHz;
+      if (f > cutoffHz) {
+        const ratio = f / cutoffHz;
+        mag[k] /= 1 + Math.pow(ratio - 1, 2) * 3.5;
+      }
+    }
+  }
+
   // Generate a stereo PADsynth buffer via two decorrelated IFFTs (keeping lows mono)
-  function padSynthStereo(sr, n, seed, fillMagFn) {
+  function padSynthStereo(sr, n, seed, fillMagFn, warmthHz = 4800) {
     const mag = new Float32Array(n);
     fillMagFn(mag, sr);
+    if (warmthHz) applySpectralWarmth(mag, sr, warmthHz);
     const half = n >> 1;
     const binHz = sr / n;
     const rngL = makeRng(seed);
@@ -129,8 +143,8 @@ window.VN_SPECTRAL_SFX = (function () {
     return [normPeak(realIfftFromPolar(mag, phaseL)), normPeak(realIfftFromPolar(mag, phaseR))];
   }
 
-  // Normalize stereo buffer to high perceived loudness with warm analog saturation
-  function masterStereo(L, R, targetPeak = 0.94, drive = 2.4) {
+  // Normalize stereo buffer cleanly with gentle analog warmth (no harsh clipping grit)
+  function masterStereo(L, R, targetPeak = 0.85, drive = 1.45) {
     const n = L.length;
     let peak = 1e-9;
     for (let i = 0; i < n; i++) {
@@ -188,7 +202,7 @@ window.VN_SPECTRAL_SFX = (function () {
       L[i] = sub + crackSample + bodyL[bi] * bodyEnv;
       R[i] = sub + crackSample * 0.92 + bodyR[bi] * bodyEnv;
     }
-    return masterStereo(L, R, 0.95, 3.0);
+    return masterStereo(L, R, 0.88, 1.75);
   }
 
   // --- 2. OBJECTION: Ace Attorney Stereo IFFT Brass Fanfare + Anime Slash ---
@@ -245,7 +259,7 @@ window.VN_SPECTRAL_SFX = (function () {
         R[i] = c2R[idx] * env * 1.05 - slash * 0.7;
       }
     }
-    return masterStereo(L, R, 0.94, 2.5);
+    return masterStereo(L, R, 0.84, 1.5);
   }
 
   // --- 3. ALARM: Cyber-Security Containment Klaxon (Stereo IFFT Harmonic Bank + Urgent Double Pulse) ---
@@ -255,20 +269,20 @@ window.VN_SPECTRAL_SFX = (function () {
     const L = new Float32Array(len);
     const R = new Float32Array(len);
 
-    // Build two aggressive metallic klaxon tones via stereo PADsynth IFFT
+    // Build two clean sci-fi alert tones via stereo PADsynth IFFT (warm, non-piercing)
     const buildKlaxon = (f0, seed) =>
       padSynthStereo(sr, 16384, seed, (mag) => {
-        const ratios = [1, 1.5, 2, 2.71, 3, 4, 5.13, 6];
+        const ratios = [1, 1.5, 2, 3, 4];
         ratios.forEach((r, idx) => {
           const f = f0 * r;
           if (f < sr * 0.45) {
-            addSpectralLobe(mag, sr, f, 1.0 / Math.pow(idx + 1, 0.65), 7 + idx * 3);
+            addSpectralLobe(mag, sr, f, 1.0 / Math.pow(idx + 1, 1.05), 6 + idx * 2.5);
           }
         });
-      });
+      }, 3200);
 
-    const [hiL, hiR] = buildKlaxon(780, 301);
-    const [loL, loR] = buildKlaxon(585, 302);
+    const [hiL, hiR] = buildKlaxon(660, 301);
+    const [loL, loR] = buildKlaxon(495, 302);
 
     for (let i = 0; i < len; i++) {
       const t = i / sr;
@@ -285,7 +299,7 @@ window.VN_SPECTRAL_SFX = (function () {
         R[i] = loR[idx] * env * 0.92;
       }
     }
-    return masterStereo(L, R, 0.88, 2.4);
+    return masterStereo(L, R, 0.78, 1.4);
   }
 
   // --- 4. SHATTER: Stereo Anime Energy Barrier Glass Explosion ---
@@ -356,7 +370,7 @@ window.VN_SPECTRAL_SFX = (function () {
       L[i] = sL + tailL[ti] * tailEnv;
       R[i] = sR + tailR[ti] * tailEnv;
     }
-    return masterStereo(L, R, 0.92, 2.4);
+    return masterStereo(L, R, 0.82, 1.45);
   }
 
   // --- 5. CHIME: Lush Stereo PADsynth Anime True-Ending Harp/Celesta Arpeggio ---
@@ -406,7 +420,7 @@ window.VN_SPECTRAL_SFX = (function () {
       L[i] = sL;
       R[i] = sR;
     }
-    return masterStereo(L, R, 0.9, 2.0);
+    return masterStereo(L, R, 0.82, 1.35);
   }
 
   // --- 6. CLICK: Stylish Persona/Anime Tactile UI Pop + Sparkle ---
@@ -434,35 +448,35 @@ window.VN_SPECTRAL_SFX = (function () {
       L[i] = v;
       R[i] = v * 0.94 + ping * 0.18;
     }
-    return masterStereo(L, R, 0.85, 2.2);
+    return masterStereo(L, R, 0.72, 1.4);
   }
 
-  // --- 7. CHARACTER VOICE BLIPS: Punchy IFFT Vocal-Formant Syllables ---
+  // --- 7. CHARACTER VOICE BLIPS: Smooth Warm IFFT Vocal-Formant Syllables ---
   function synthVoiceBlip(sr, baseFreq, formants, seed) {
     const n = 4096;
     const [rawL, rawR] = padSynthStereo(sr, n, seed, (mag) => {
-      for (let h = 1; h <= 16; h++) {
+      for (let h = 1; h <= 10; h++) {
         const f = baseFreq * h;
-        if (f > sr * 0.42) break;
-        let gain = 0.06;
+        if (f > sr * 0.36) break;
+        let gain = 0.04;
         for (let fi = 0; fi < formants.length; fi++) {
           const [fc, bw, w] = formants[fi];
           gain += w * Math.exp(-Math.pow((f - fc) / bw, 2));
         }
-        addSpectralLobe(mag, sr, f, gain / Math.pow(h, 0.5), 14 + h * 2);
+        addSpectralLobe(mag, sr, f, gain / Math.pow(h, 0.85), 12 + h * 1.8);
       }
-    });
+    }, 2600);
 
-    const len = Math.floor(sr * 0.062);
+    const len = Math.floor(sr * 0.058);
     const L = new Float32Array(len);
     const R = new Float32Array(len);
     for (let i = 0; i < len; i++) {
       const u = i / len;
-      const env = (u < 0.12 ? u / 0.12 : 1) * (u > 0.45 ? Math.pow((1 - u) / 0.55, 1.35) : 1);
+      const env = (u < 0.2 ? u / 0.2 : 1) * (u > 0.4 ? Math.pow((1 - u) / 0.6, 1.6) : 1);
       L[i] = rawL[i] * env;
       R[i] = rawR[i] * env;
     }
-    return masterStereo(L, R, 0.78, 2.2);
+    return masterStereo(L, R, 0.65, 1.3);
   }
 
   function buildAll(sampleRate) {

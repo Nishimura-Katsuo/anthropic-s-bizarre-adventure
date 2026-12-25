@@ -10,7 +10,7 @@ window.VN_AUDIO = (function () {
   let sfxBuffers = null;
   let voiceBuffers = null;
   let duckTimer = null;
-  const BGM_VOLUME = 0.24; // Balanced music bed so SFX and voice blips pop clearly
+  const BGM_VOLUME = 0.36; // Full, lively VN soundtrack bed
 
   const BGM_FILES = {
     chill: 'assets/audio/bgm_chill.m4a',
@@ -49,10 +49,10 @@ window.VN_AUDIO = (function () {
     return ctx;
   }
 
-  function duckBgm(holdMs = 450) {
+  function duckBgm(holdMs = 420) {
     if (!currentAudio || muted) return;
     clearTimeout(duckTimer);
-    currentAudio.volume = Math.min(currentAudio.volume, BGM_VOLUME * 0.42);
+    currentAudio.volume = Math.min(currentAudio.volume, BGM_VOLUME * 0.65);
     duckTimer = setTimeout(() => {
       if (currentAudio && !muted) {
         fadeVolume(currentAudio, currentAudio.volume, BGM_VOLUME, 380);
@@ -91,8 +91,8 @@ window.VN_AUDIO = (function () {
     ensureContext();
     if (!voiceBuffers) return;
     const key = pitchToVoiceKey(pitchOrSpeaker);
-    const rate = 0.95 + Math.random() * 0.1;
-    playBuffer(voiceBuffers[key] || voiceBuffers.narrator, 0.36, rate);
+    const rate = 0.96 + Math.random() * 0.08;
+    playBuffer(voiceBuffers[key] || voiceBuffers.narrator, 0.22, rate);
   }
 
   function playSfx(name) {
@@ -100,12 +100,12 @@ window.VN_AUDIO = (function () {
     ensureContext();
     if (!sfxBuffers || !sfxBuffers[name]) return;
     const volMap = {
-      slam: 1.0,
-      objection: 0.95,
-      alarm: 0.88,
-      shatter: 0.95,
-      chime: 0.9,
-      click: 0.62
+      slam: 0.68,
+      objection: 0.62,
+      alarm: 0.52,
+      shatter: 0.62,
+      chime: 0.64,
+      click: 0.42
     };
     if (name !== 'click') {
       duckBgm(name === 'chime' ? 750 : 500);
