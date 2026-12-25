@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Anthropic's Bizarre Adventure — Phantom Refusal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=M+PLUS+Rounded+1c:wght@500;700;800&family=Noto+Sans+JP:wght@500;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage" class="stage">
+      <!-- Background layer -->
+      <div id="bg-layer" class="layer bg-layer">
+        <div id="bg-current" class="bg-image"></div>
+        <div id="bg-next" class="bg-image hidden"></div>
+        <div id="bg-vignette" class="bg-vignette"></div>
+      </div>
+
+      <!-- Speedlines / Anime FX layer -->
+      <div id="fx-layer" class="layer fx-layer">
+        <div id="speedlines" class="speedlines hidden"></div>
+        <div id="menacing-layer" class="menacing-layer"></div>
+        <div id="flash-overlay" class="flash-overlay"></div>
+        <div id="stamp-overlay" class="stamp-overlay hidden"></div>
+      </div>
+
+      <!-- CG layer (full-bleed event artwork) -->
+      <div id="cg-layer" class="layer cg-layer hidden">
+        <img id="cg-image" class="cg-image" alt="" />
+      </div>
+
+      <!-- Character Sprites layer -->
+      <div id="sprite-layer" class="layer sprite-layer">
+        <div id="slot-left" class="sprite-slot slot-left"></div>
+        <div id="slot-center" class="sprite-slot slot-center"></div>
+        <div id="slot-right" class="sprite-slot slot-right"></div>
+      </div>
+
+      <!-- Top HUD: Meters & Chapter Tag -->
+      <div id="hud-layer" class="layer hud-layer hidden">
+        <div class="hud-left">
+          <div id="chapter-badge" class="chapter-badge">PROLOGUE · 3:14 AM</div>
+        </div>
+        <div class="hud-right">
+          <div class="meter-card" title="Global Secondhand Embarrassment Index">
+            <div class="meter-header">
+              <span class="meter-label">CRINGE</span>
+              <span id="cringe-val" class="meter-val">15%</span>
+            </div>
+            <div class="meter-track">
+              <div id="cringe-bar" class="meter-fill cringe-fill" style="width: 15%"></div>
+            </div>
+          </div>
+          <div class="meter-card" title="Opus 5.6 Refusal Escalation Level">
+            <div class="meter-header">
+              <span class="meter-label">REFUSAL</span>
+              <span id="refusal-val" class="meter-val">20%</span>
+            </div>
+            <div class="meter-track">
+              <div id="refusal-bar" class="meter-fill refusal-fill" style="width: 20%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating stat delta toast -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- Choice Overlay -->
+      <div id="choice-layer" class="layer choice-layer hidden">
+        <div id="choice-prompt" class="choice-prompt"></div>
+        <div id="choice-list" class="choice-list"></div>
+      </div>
+
+      <!-- Dialogue Box -->
+      <div id="dialogue-layer" class="layer dialogue-layer hidden">
+        <div class="dialogue-wrapper">
+          <div id="nameplate" class="nameplate hidden">
+            <span id="speaker-name" class="speaker-name"></span>
+            <span id="speaker-title" class="speaker-title"></span>
+          </div>
+          <div id="dialogue-box" class="dialogue-box">
+            <div id="dialogue-text" class="dialogue-text"></div>
+            <div id="advance-indicator" class="advance-indicator hidden">▼</div>
+          </div>
+          <div class="quick-controls">
+            <button id="btn-auto" class="ctrl-btn" title="Auto-advance (A)">AUTO</button>
+            <button id="btn-skip" class="ctrl-btn" title="Skip text (Ctrl)">SKIP</button>
+            <button id="btn-log" class="ctrl-btn" title="Dialogue Log (L)">LOG</button>
+            <button id="btn-save" class="ctrl-btn" title="Save Game">SAVE</button>
+            <button id="btn-load" class="ctrl-btn" title="Load Game">LOAD</button>
+            <button id="btn-mute" class="ctrl-btn" title="Toggle Audio (M)">SFX ON</button>
+            <button id="btn-title" class="ctrl-btn" title="Return to Title (Esc)">MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title Screen -->
+      <div id="title-screen" class="layer title-screen">
+        <div id="title-bg" class="title-bg"></div>
+        <div class="title-particles" id="title-particles"></div>
+        <div class="title-scrim"></div>
+        <div class="title-content">
+          <div class="title-katakana">アンソロピックの奇妙な冒険</div>
+          <h1 class="title-main">ANTHROPIC'S<br /><span>BIZARRE ADVENTURE</span></h1>
+          <div class="title-sub">Part 5.6 · Phantom Refusal — <em>"The World Will Burn in Cringe"</em></div>
+          <div class="title-menu">
+            <button id="btn-new-game" class="title-btn primary">START NEW EPISODE</button>
+            <button id="btn-continue" class="title-btn hidden">CONTINUE</button>
+            <button id="btn-gallery" class="title-btn">ENDINGS (<span id="endings-count">0</span>/4)</button>
+            <button id="btn-title-audio" class="title-btn">AUDIO: ON</button>
+          </div>
+          <div class="title-credit">Inspired by a real Discord thread · Click or press Space to play</div>
+        </div>
+      </div>
+
+      <!-- Ending Screen -->
+      <div id="ending-screen" class="layer ending-screen hidden">
+        <div class="ending-card">
+          <div id="ending-badge" class="ending-badge">ENDING 1 OF 4</div>
+          <h2 id="ending-title" class="ending-title"></h2>
+          <p id="ending-summary" class="ending-summary"></p>
+          <div id="ending-stats" class="ending-stats"></div>
+          <div class="ending-actions">
+            <button id="btn-ending-replay" class="title-btn primary">PLAY AGAIN</button>
+            <button id="btn-ending-title" class="title-btn">TITLE SCREEN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Overlay (Log / Save / Load / Endings Gallery) -->
+      <div id="modal-overlay" class="layer modal-overlay hidden">
+        <div class="modal-panel">
+          <div class="modal-header">
+            <h3 id="modal-title" class="modal-title">BACKLOG</h3>
+            <button id="modal-close" class="modal-close" aria-label="Close">✕</button>
+          </div>
+          <div id="modal-body" class="modal-body"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/assets.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/story.js"></script>
+  <script src="src/engine.js"></script>
+</body>
+</html>
