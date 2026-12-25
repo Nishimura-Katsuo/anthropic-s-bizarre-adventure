@@ -164,7 +164,7 @@
         if (ok && state.sprites[slotName] && state.sprites[slotName].char === spec.char && state.sprites[slotName].expr === spec.expr) {
           slotEl.innerHTML = '';
           const img = document.createElement('img');
-          img.className = 'sprite-img';
+          img.className = 'sprite-img' + (spec.char === 'opus' && slotName === 'left' ? ' flip-x' : '');
           img.src = imgSrc;
           img.alt = `${charDef.name} (${spec.expr})`;
           slotEl.appendChild(img);

@@ -255,6 +255,10 @@ html, body {
   filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.58));
 }
 
+.sprite-img.flip-x {
+  transform: scaleX(-1);
+}
+
 /* Fallback anime bust card when Flow sprites haven't been generated yet */
 .sprite-placeholder {
   width: 72%;
