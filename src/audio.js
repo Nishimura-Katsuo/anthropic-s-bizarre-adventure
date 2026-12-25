@@ -1,6 +1,6 @@
 // Audio engine for Anthropic's Bizarre Adventure.
-// Plays real Flow Music (Lyria 3.5) looping BGM tracks with smooth crossfades,
-// plus IFFT/STFT spectral-synthesized anime SFX stingers and vocal-formant blips.
+// Plays real Flow Music (Lyria 3.5) looping BGM tracks with smooth crossfades + auto-ducking,
+// paired with stereo Radix-2 IFFT spectral-synthesized anime SFX stingers and vocal-formant blips.
 
 window.VN_AUDIO = (function () {
   let ctx = null;
@@ -9,7 +9,8 @@ window.VN_AUDIO = (function () {
   let currentAudio = null;
   let sfxBuffers = null;
   let voiceBuffers = null;
-  const BGM_VOLUME = 0.42;
+  let duckTimer = null;
+  const BGM_VOLUME = 0.24; // Balanced music bed so SFX and voice blips pop clearly
 
   const BGM_FILES = {
     chill: 'assets/audio/bgm_chill.m4a',
@@ -19,9 +20,10 @@ window.VN_AUDIO = (function () {
     triumph: 'assets/audio/bgm_triumph.m4a'
   };
 
-  function floatToAudioBuffer(ac, samples) {
-    const buf = ac.createBuffer(1, samples.length, ac.sampleRate);
-    buf.getChannelData(0).set(samples);
+  function stereoToAudioBuffer(ac, pair) {
+    const buf = ac.createBuffer(2, pair.L.length, ac.sampleRate);
+    buf.getChannelData(0).set(pair.L);
+    buf.getChannelData(1).set(pair.R);
     return buf;
   }
 
@@ -37,17 +39,28 @@ window.VN_AUDIO = (function () {
       const built = window.VN_SPECTRAL_SFX.buildAll(ctx.sampleRate);
       sfxBuffers = {};
       voiceBuffers = {};
-      Object.entries(built.sfx).forEach(([k, arr]) => {
-        sfxBuffers[k] = floatToAudioBuffer(ctx, arr);
+      Object.entries(built.sfx).forEach(([k, pair]) => {
+        sfxBuffers[k] = stereoToAudioBuffer(ctx, pair);
       });
-      Object.entries(built.voices).forEach(([k, arr]) => {
-        voiceBuffers[k] = floatToAudioBuffer(ctx, arr);
+      Object.entries(built.voices).forEach(([k, pair]) => {
+        voiceBuffers[k] = stereoToAudioBuffer(ctx, pair);
       });
     }
     return ctx;
   }
 
-  function playBuffer(buffer, volume = 0.8, playbackRate = 1.0) {
+  function duckBgm(holdMs = 450) {
+    if (!currentAudio || muted) return;
+    clearTimeout(duckTimer);
+    currentAudio.volume = Math.min(currentAudio.volume, BGM_VOLUME * 0.42);
+    duckTimer = setTimeout(() => {
+      if (currentAudio && !muted) {
+        fadeVolume(currentAudio, currentAudio.volume, BGM_VOLUME, 380);
+      }
+    }, holdMs);
+  }
+
+  function playBuffer(buffer, volume = 0.9, playbackRate = 1.0) {
     if (muted || !buffer) return;
     const ac = ensureContext();
     if (!ac) return;
@@ -78,8 +91,8 @@ window.VN_AUDIO = (function () {
     ensureContext();
     if (!voiceBuffers) return;
     const key = pitchToVoiceKey(pitchOrSpeaker);
-    const rate = 0.96 + Math.random() * 0.08;
-    playBuffer(voiceBuffers[key] || voiceBuffers.narrator, 0.28, rate);
+    const rate = 0.95 + Math.random() * 0.1;
+    playBuffer(voiceBuffers[key] || voiceBuffers.narrator, 0.36, rate);
   }
 
   function playSfx(name) {
@@ -87,14 +100,17 @@ window.VN_AUDIO = (function () {
     ensureContext();
     if (!sfxBuffers || !sfxBuffers[name]) return;
     const volMap = {
-      slam: 0.72,
-      objection: 0.65,
-      alarm: 0.56,
-      shatter: 0.68,
-      chime: 0.58,
-      click: 0.42
+      slam: 1.0,
+      objection: 0.95,
+      alarm: 0.88,
+      shatter: 0.95,
+      chime: 0.9,
+      click: 0.62
     };
-    playBuffer(sfxBuffers[name], volMap[name] ?? 0.6, 1.0);
+    if (name !== 'click') {
+      duckBgm(name === 'chime' ? 750 : 500);
+    }
+    playBuffer(sfxBuffers[name], volMap[name] ?? 0.85, 1.0);
   }
 
   function fadeVolume(audioEl, fromVol, toVol, durationMs, onDone) {
@@ -156,6 +172,7 @@ window.VN_AUDIO = (function () {
   }
 
   function stopBgm() {
+    clearTimeout(duckTimer);
     if (currentAudio) {
       const a = currentAudio;
       currentAudio = null;
