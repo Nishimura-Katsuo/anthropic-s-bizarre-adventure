@@ -258,7 +258,7 @@
     return html.replace(/<[^>]+>/g, '');
   }
 
-  function startTyping(htmlText, speakerKey) {
+  function startTyping(htmlText, speakerKey, lineId) {
     clearTimeout(state.typeTimer);
     clearTimeout(state.autoTimer);
     state.typing = true;
@@ -266,9 +266,27 @@
     el.advanceIndicator.classList.add('hidden');
 
     if (state.skipMode) {
+      window.VN_AUDIO.stopVoice();
       finishTyping();
       state.autoTimer = setTimeout(() => advance(), 140);
       return;
+    }
+
+    let voFailed = false;
+    if (lineId) {
+      window.VN_AUDIO.playVoice(
+        lineId,
+        () => {
+          // If auto-mode is on and text already finished typing, advance after a brief beat
+          if (state.autoMode && !state.typing && !state.waitingChoice) {
+            clearTimeout(state.autoTimer);
+            state.autoTimer = setTimeout(() => advance(), 550);
+          }
+        },
+        () => {
+          voFailed = true;
+        }
+      );
     }
 
     const plain = stripTags(htmlText);
@@ -283,10 +301,10 @@
         return;
       }
       el.dialogueText.textContent = plain.slice(0, i);
-      if (i % 3 === 0 && plain[i - 1] !== ' ') {
+      if (voFailed && i % 3 === 0 && plain[i - 1] !== ' ') {
         window.VN_AUDIO.playBlip(pitch);
       }
-      state.typeTimer = setTimeout(tick, 20);
+      state.typeTimer = setTimeout(tick, 22);
     }
     el.dialogueText.textContent = '';
     tick();
@@ -298,9 +316,9 @@
     el.dialogueText.innerHTML = state.fullText;
     el.advanceIndicator.classList.remove('hidden');
 
-    if (state.autoMode && !state.waitingChoice) {
+    if (state.autoMode && !state.waitingChoice && !window.VN_AUDIO.isVoicePlaying()) {
       clearTimeout(state.autoTimer);
-      state.autoTimer = setTimeout(() => advance(), 1650);
+      state.autoTimer = setTimeout(() => advance(), 1500);
     }
   }
 
@@ -367,7 +385,7 @@
     });
     if (state.log.length > 80) state.log.shift();
 
-    startTyping(step.text || '', step.speaker);
+    startTyping(step.text || '', step.speaker, step.speaker ? `${state.sceneId}_${state.index}` : null);
   }
 
   function advance() {
@@ -381,6 +399,7 @@
   }
 
   function showChoices(prompt, choices) {
+    window.VN_AUDIO.stopVoice();
     state.waitingChoice = true;
     state.skipMode = false;
     el.btnSkip.classList.remove('active');
@@ -433,6 +452,7 @@
   }
 
   function showEnding(endingId) {
+    window.VN_AUDIO.stopVoice();
     state.inGame = false;
     state.autoMode = false;
     state.skipMode = false;

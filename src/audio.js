@@ -7,10 +7,13 @@ window.VN_AUDIO = (function () {
   let muted = false;
   let currentTrack = null;
   let currentAudio = null;
+  let currentVoice = null;
+  let voiceActive = false;
   let sfxBuffers = null;
   let voiceBuffers = null;
   let duckTimer = null;
   const BGM_VOLUME = 0.36; // Full, lively VN soundtrack bed
+  const VO_VOLUME = 0.96;
 
   const BGM_FILES = {
     chill: 'assets/audio/bgm_chill.m4a',
@@ -52,12 +55,74 @@ window.VN_AUDIO = (function () {
   function duckBgm(holdMs = 420) {
     if (!currentAudio || muted) return;
     clearTimeout(duckTimer);
-    currentAudio.volume = Math.min(currentAudio.volume, BGM_VOLUME * 0.65);
-    duckTimer = setTimeout(() => {
-      if (currentAudio && !muted) {
-        fadeVolume(currentAudio, currentAudio.volume, BGM_VOLUME, 380);
+    currentAudio.volume = Math.min(currentAudio.volume, BGM_VOLUME * 0.62);
+    if (holdMs > 0) {
+      duckTimer = setTimeout(() => {
+        if (currentAudio && !muted && !voiceActive) {
+          fadeVolume(currentAudio, currentAudio.volume, BGM_VOLUME, 380);
+        }
+      }, holdMs);
+    }
+  }
+
+  function restoreBgm() {
+    if (!currentAudio || muted) return;
+    clearTimeout(duckTimer);
+    fadeVolume(currentAudio, currentAudio.volume, BGM_VOLUME, 420);
+  }
+
+  function stopVoice() {
+    if (currentVoice) {
+      currentVoice.onended = null;
+      currentVoice.onerror = null;
+      currentVoice.pause();
+      currentVoice.currentTime = 0;
+      currentVoice = null;
+    }
+    if (voiceActive) {
+      voiceActive = false;
+      restoreBgm();
+    }
+  }
+
+  function playVoice(lineId, onEnded, onError) {
+    stopVoice();
+    if (!lineId) return;
+    const vo = new Audio(`assets/audio/vo/${lineId}.mp3`);
+    vo.preload = 'auto';
+    vo.volume = VO_VOLUME;
+    vo.muted = muted;
+    currentVoice = vo;
+    voiceActive = true;
+    duckBgm(0);
+
+    vo.onended = () => {
+      if (currentVoice === vo) {
+        currentVoice = null;
+        voiceActive = false;
+        restoreBgm();
+        if (onEnded) onEnded();
       }
-    }, holdMs);
+    };
+    vo.onerror = () => {
+      if (currentVoice === vo) {
+        currentVoice = null;
+        voiceActive = false;
+        restoreBgm();
+        if (onError) onError();
+      }
+    };
+    vo.play().catch(() => {
+      if (currentVoice === vo) {
+        voiceActive = false;
+        restoreBgm();
+        if (onError) onError();
+      }
+    });
+  }
+
+  function isVoicePlaying() {
+    return voiceActive;
   }
 
   function playBuffer(buffer, volume = 0.9, playbackRate = 1.0) {
@@ -172,6 +237,7 @@ window.VN_AUDIO = (function () {
   }
 
   function stopBgm() {
+    stopVoice();
     clearTimeout(duckTimer);
     if (currentAudio) {
       const a = currentAudio;
@@ -192,6 +258,9 @@ window.VN_AUDIO = (function () {
         currentAudio.play().catch(() => {});
       }
     }
+    if (currentVoice) {
+      currentVoice.muted = muted;
+    }
     return muted;
   }
 
@@ -199,5 +268,5 @@ window.VN_AUDIO = (function () {
     return muted;
   }
 
-  return { playBlip, playSfx, playBgm, stopBgm, toggleMute, isMuted };
+  return { playBlip, playSfx, playBgm, stopBgm, playVoice, stopVoice, isVoicePlaying, toggleMute, isMuted };
 })();
