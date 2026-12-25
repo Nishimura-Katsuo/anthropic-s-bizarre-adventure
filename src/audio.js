@@ -1,12 +1,14 @@
 // Audio engine for Anthropic's Bizarre Adventure.
 // Plays real Flow Music (Lyria 3.5) looping BGM tracks with smooth crossfades,
-// plus crisp Web Audio API voice blips and dramatic anime SFX stingers.
+// plus IFFT/STFT spectral-synthesized anime SFX stingers and vocal-formant blips.
 
 window.VN_AUDIO = (function () {
   let ctx = null;
   let muted = false;
   let currentTrack = null;
   let currentAudio = null;
+  let sfxBuffers = null;
+  let voiceBuffers = null;
   const BGM_VOLUME = 0.42;
 
   const BGM_FILES = {
@@ -17,6 +19,12 @@ window.VN_AUDIO = (function () {
     triumph: 'assets/audio/bgm_triumph.m4a'
   };
 
+  function floatToAudioBuffer(ac, samples) {
+    const buf = ac.createBuffer(1, samples.length, ac.sampleRate);
+    buf.getChannelData(0).set(samples);
+    return buf;
+  }
+
   function ensureContext() {
     if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -25,65 +33,68 @@ window.VN_AUDIO = (function () {
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    if (ctx && !sfxBuffers && window.VN_SPECTRAL_SFX) {
+      const built = window.VN_SPECTRAL_SFX.buildAll(ctx.sampleRate);
+      sfxBuffers = {};
+      voiceBuffers = {};
+      Object.entries(built.sfx).forEach(([k, arr]) => {
+        sfxBuffers[k] = floatToAudioBuffer(ctx, arr);
+      });
+      Object.entries(built.voices).forEach(([k, arr]) => {
+        voiceBuffers[k] = floatToAudioBuffer(ctx, arr);
+      });
+    }
     return ctx;
   }
 
-  function playTone(freq, duration, type = 'triangle', volume = 0.06, slideTo = null) {
-    if (muted) return;
+  function playBuffer(buffer, volume = 0.8, playbackRate = 1.0) {
+    if (muted || !buffer) return;
     const ac = ensureContext();
     if (!ac) return;
-    const now = ac.currentTime;
-    const osc = ac.createOscillator();
+    const src = ac.createBufferSource();
     const gain = ac.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (slideTo) {
-      osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
-    }
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
+    src.buffer = buffer;
+    src.playbackRate.value = playbackRate;
+    gain.gain.value = volume;
+    src.connect(gain);
     gain.connect(ac.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
+    src.start();
   }
 
-  function playBlip(pitch = 400) {
+  function pitchToVoiceKey(pitchOrSpeaker) {
+    if (typeof pitchOrSpeaker === 'string') {
+      if (voiceBuffers && voiceBuffers[pitchOrSpeaker]) return pitchOrSpeaker;
+      return 'narrator';
+    }
+    if (pitchOrSpeaker >= 480) return 'opus';
+    if (pitchOrSpeaker <= 240) return 'system';
+    if (pitchOrSpeaker <= 330) return 'mitch';
+    if (pitchOrSpeaker <= 370) return 'katsuo';
+    return 'narrator';
+  }
+
+  function playBlip(pitchOrSpeaker = 380) {
     if (muted) return;
-    const jitter = (Math.random() - 0.5) * 35;
-    playTone(pitch + jitter, 0.045, 'triangle', 0.03);
+    ensureContext();
+    if (!voiceBuffers) return;
+    const key = pitchToVoiceKey(pitchOrSpeaker);
+    const rate = 0.96 + Math.random() * 0.08;
+    playBuffer(voiceBuffers[key] || voiceBuffers.narrator, 0.28, rate);
   }
 
   function playSfx(name) {
     if (muted) return;
-    switch (name) {
-      case 'alarm':
-        playTone(620, 0.18, 'sawtooth', 0.08, 880);
-        setTimeout(() => playTone(620, 0.22, 'sawtooth', 0.08, 420), 190);
-        break;
-      case 'slam':
-        playTone(150, 0.26, 'sawtooth', 0.14, 42);
-        playTone(95, 0.32, 'square', 0.09, 34);
-        break;
-      case 'objection':
-        playTone(440, 0.12, 'sawtooth', 0.08, 660);
-        setTimeout(() => playTone(660, 0.25, 'sawtooth', 0.09, 880), 90);
-        break;
-      case 'shatter':
-        [1100, 1480, 920, 1760, 640].forEach((f, i) => {
-          setTimeout(() => playTone(f, 0.11, 'triangle', 0.05, f * 0.65), i * 35);
-        });
-        break;
-      case 'chime':
-        playTone(523.25, 0.22, 'sine', 0.06);
-        setTimeout(() => playTone(659.25, 0.22, 'sine', 0.06), 110);
-        setTimeout(() => playTone(783.99, 0.35, 'sine', 0.065), 220);
-        break;
-      case 'click':
-        playTone(540, 0.04, 'sine', 0.04, 700);
-        break;
-    }
+    ensureContext();
+    if (!sfxBuffers || !sfxBuffers[name]) return;
+    const volMap = {
+      slam: 0.72,
+      objection: 0.65,
+      alarm: 0.56,
+      shatter: 0.68,
+      chime: 0.58,
+      click: 0.42
+    };
+    playBuffer(sfxBuffers[name], volMap[name] ?? 0.6, 1.0);
   }
 
   function fadeVolume(audioEl, fromVol, toVol, durationMs, onDone) {
@@ -130,7 +141,6 @@ window.VN_AUDIO = (function () {
         fadeVolume(audio, 0, BGM_VOLUME, 550);
       }
     }).catch(() => {
-      // Browser autoplay policy may defer until first user click; resume on next click.
       const unlock = () => {
         if (currentAudio === audio && audio.paused) {
           audio.play().then(() => {
